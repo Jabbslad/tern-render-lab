@@ -1,0 +1,96 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync, existsSync } from 'node:fs';
+import assert from 'node:assert/strict';
+
+const pr = process.env.GITHUB_EVENT_PATH && JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH)).pull_request;
+const repo = process.env.GITHUB_REPOSITORY || 'Jabbslad/tern-render-lab';
+const head = pr?.head.sha || 'demo';
+const root = `https://github.com/${repo}`;
+const assets = `https://raw.githubusercontent.com/${repo}/${pr?.base.sha || 'main'}/assets`;
+const marker = '<!-- tern:render-lab -->';
+const states = [
+  ['blocked', 'failure', 'One required check failed'],
+  ['incomplete', 'action_required', 'Snyk report missing'],
+  ['passed', 'success', 'Required checks passed'],
+];
+
+function image(name, alt) {
+  assert(existsSync(`assets/${name}.png`), `Missing ${name}`);
+  return `![${alt}](${assets}/${name}.png)`;
+}
+
+function summary(state) {
+  const passed = state === 'passed';
+  const missing = state === 'incomplete';
+  const advisory = passed ? 'Cleared' : 'pixel-kit · DEMO-184';
+  const rows = [
+    ['security', 'Snyk', missing ? 'Missing' : passed ? 'Passed' : 'Failed', missing ? 'Not received' : advisory, 'Required', missing ? '—' : '18s'],
+    ['packages', 'Trivy', passed ? 'Passed' : 'Advisory', advisory, 'Advisory', '12s'],
+    ['lint', 'ESLint', 'Warning', '1 unused import', 'Advisory', '4s'],
+    ['tern', 'Tern AI', 'Question', 'Image orientation?', 'Advisory', '23s'],
+    ['analysis', 'CodeQL', 'Passed', 'Status only', 'Required', '42s'],
+    ['tests', 'Unit tests', 'Passed', '118 passed', 'Required', '8s'],
+  ];
+  const title = states.find(([key]) => key === state)[2];
+  const text = passed ? 'Both reports cleared `pixel-kit@2.4.1`. One lint warning and one question remain.'
+    : missing ? 'Trivy flagged `pixel-kit`. Snyk has not reported on this revision. A previous pass does not count.'
+    : 'Update `pixel-kit` from **2.4.0 → 2.4.1**, refresh the lockfile and rerun Snyk and Trivy.';
+  return `${image('banner-' + state, title)}
+
+**${title}.** ${text}
+
+| Source | Result | Report | Policy | Time |
+| :--- | :--- | :--- | :--- | ---: |
+${rows.map(([icon, name, result, report, policy, time]) =>
+    `| ${image(icon, name)} **${name}** | ${image(result.toLowerCase(), result)} | ${report} | ${policy} | ${time} |`).join('\n')}
+
+<details>
+<summary>Evidence and coverage · ${missing ? 5 : 6}/6 sources</summary>
+
+${missing ? 'No matching Snyk report. Trivy remains a standalone advisory.' : passed ? 'Both follow-up reports omit the earlier advisory.' : 'Snyk and Trivy share the same advisory, package, version and lockfile. That is one finding, not two. The required failure still stands.'}
+CodeQL provided a conclusion only. [View the sample file](${root}/blob/${head}/preview.js#L1).
+
+</details>
+
+_Synthetic demo · No scanners ran · No API costs · [${head.slice(0, 7)}](${root}/commit/${head})_`;
+}
+
+function api(path, method = 'GET', data) {
+  const args = ['api', `repos/${repo}/${path}`, '-X', method];
+  if (data) args.push('--input', '-');
+  return JSON.parse(execFileSync('gh', args, { input: JSON.stringify(data), encoding: 'utf8' }));
+}
+
+function publish() {
+  const runs = api(`commits/${head}/check-runs?filter=all`).check_runs;
+  const links = states.map(([state, conclusion, title]) => {
+    const name = `Tern demo / ${state}`;
+    const prior = runs.find(r => r.name === name && r.app?.slug === 'github-actions');
+    const output = { title, summary: summary(state) };
+    // GitHub appends annotations on update. Do not duplicate one on reruns.
+    if (state === 'blocked' && !prior?.output.annotations_count) {
+      output.annotations = [{ path: 'preview.js', start_line: 1, end_line: 1, annotation_level: 'warning',
+        title: 'ESLint · unused import (demo)', message: 'formatSize is imported but never used. Remove the first line.' }];
+    }
+    const check = api(prior ? `check-runs/${prior.id}` : 'check-runs', prior ? 'PATCH' : 'POST', {
+      name, ...(!prior && { head_sha: head }), status: 'completed', conclusion, output,
+    });
+    return `[${state}](${check.html_url})`;
+  });
+  const body = `${marker}\n### Tern · Rendering lab\n\nCompare check runs: ${links.join(' · ')}\n\n${summary('blocked')}`;
+  const thread = `issues/${pr.number}/comments`;
+  const prior = api(thread).find(c => c.user.login === 'github-actions[bot]' && c.body.startsWith(marker));
+  const comment = api(prior ? `issues/comments/${prior.id}` : thread, prior ? 'PATCH' : 'POST', { body });
+  console.log(comment.html_url, ...links);
+}
+
+if (pr && process.env.GITHUB_ACTIONS === 'true') publish();
+else {
+  for (const [key] of states) {
+    const md = summary(key);
+    assert.equal(md.split('\n').filter(line => line.startsWith('| ![')).length, 6);
+    assert.equal(md.includes('/missing.png'), key === 'incomplete');
+    assert.equal(md.includes('/failed.png'), key === 'blocked');
+    console.log(md);
+  }
+}
