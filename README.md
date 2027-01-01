@@ -12,4 +12,8 @@ Open the [demo pull request](https://github.com/Jabbslad/tern-render-lab/pull/1)
 
 Check the table at narrow widths, image alignment, collapsed details, light and dark mode, and the annotation on `preview.js` in Files changed. The artwork is PNG; GitHub owns the layout. The author is GitHub Actions, not a custom Tern app.
 
-Run `node demo.mjs` locally to validate the fixtures and print their Markdown. The workflow publishes only on a same-repository PR from `demo` into `main`, using the base revision for code and artwork. Re-running it updates the existing bot comment and checks for that head commit.
+## Inline review gallery
+
+[Compare the five styles in Files changed](https://github.com/Jabbslad/tern-render-lab/pull/2/files). Each line has the same defaulting mistake. A is a native warning; B–E are review threads. Try expanding the evidence without committing a suggestion if you want to keep the examples visible.
+
+Run `node demo.mjs` locally to validate the fixtures and print their Markdown. The workflow publishes only on same-repository PRs from `demo` or `inline-demo` into `main`, using the base revision for code and artwork.

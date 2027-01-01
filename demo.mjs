@@ -85,8 +85,64 @@ function publish() {
   console.log(comment.html_url, ...links);
 }
 
-if (pr && process.env.GITHUB_ACTIONS === 'true') publish();
-else {
+const path = 'options.js';
+const examples = [
+  ['delayMs', 800, 'Native annotation', 'A zero delay becomes 800 ms. Use ?? to keep immediate playback.'],
+  ['opacity', 1, 'Priority badge', `${image('priority', 'P2')} **A transparent preview becomes fully opaque.** Use \`??\` to preserve \`0\`.`],
+  ['padding', 12, 'Structured', `${image('amber', '')} **Minor** · Layout\n\n**Setting padding to zero still adds 12 px.** Keep the default for missing values.`,
+    'Why this happens', '`||` treats `0` as missing. `??` falls back only for `null` or `undefined`.'],
+  ['showCaption', true, 'Tern compact', `${image('bug', 'Bug')} **Captions turn back on when explicitly disabled.**`],
+  ['maxRetries', 3, 'Tern with evidence', `${image('bug', 'Bug')} **Setting retries to zero still allows three retries.**`,
+    'Evidence · 2 signals · 1 fix', `**Example test** — \`maxRetries: 0\` returns \`3\`, expected \`0\`.\n\n**Source** — the fallback treats zero as absent. Keep the default of three for omitted values.\n\n_Synthetic evidence, not a live scanner report._`],
+];
+
+function inlineExample([key, value, label, message, summary, evidence], i) {
+  const line = `    ${key}: input.${key} || ${value},`;
+  const replacement = line.replace('||', '??');
+  const suggestion = i >= 2 ? `\n\n\`\`\`suggestion\n${replacement}\n\`\`\`` : '';
+  const more = summary ? `\n\n<details>\n<summary>${summary}</summary>\n\n${evidence}\n\n</details>` : '';
+  return { line, label, body: message + suggestion + more };
+}
+
+function publishInline() {
+  const name = 'Tern demo / inline styles';
+  const file = api(`contents/${path}?ref=${head}`);
+  // Treat the PR file as data only. Comment on exact fixture lines, never on a changed suggestion.
+  const lines = Buffer.from(file.content, 'base64').toString().split('\n');
+  const [native, ...threads] = examples.map(inlineExample).map(({ line, body }) => ({
+    path, line: lines.indexOf(line) + 1, side: 'RIGHT', body,
+  }));
+  const prior = api(`commits/${head}/check-runs`).check_runs.find(r => r.name === name && r.app?.slug === 'github-actions');
+  if (!prior) {
+    const annotations = native.line ? [{ path, start_line: native.line, end_line: native.line,
+      annotation_level: 'warning', title: 'Delay ignores zero', message: native.body }] : [];
+    api('check-runs', 'POST', { name, head_sha: head, status: 'completed', conclusion: 'neutral',
+      output: { title: 'Inline style comparison', summary: `[Compare A–E in Files changed](${root}/pull/${pr.number}/files)`, annotations } });
+  }
+  const endpoint = `pulls/${pr.number}`;
+  const posted = api(`${endpoint}/comments?per_page=100`);
+  const comments = threads.filter(t => t.line && !posted.some(c =>
+    c.user.login === 'github-actions[bot]' && c.path === t.path && c.line === t.line && !c.in_reply_to_id));
+  if (comments.length) api(`${endpoint}/reviews`, 'POST', { commit_id: head, event: 'COMMENT',
+    body: 'Synthetic examples · Compare the inline styles in **Files changed**. No fixes were applied.', comments });
+}
+
+if (pr && process.env.GITHUB_ACTIONS === 'true') {
+  if (pr.head.ref === 'inline-demo') publishInline();
+  else publish();
+} else if (process.argv.includes('--fixture')) {
+  console.log('export function previewOptions(input = {}) {\n  return {');
+  examples.map(inlineExample).forEach(({ label, line }, i) => {
+    console.log(`    // ${'ABCDE'[i]} · ${label}\n${line}`);
+    if (i < examples.length - 1) console.log();
+  });
+  console.log('  };\n}');
+} else {
+  const samples = examples.map(inlineExample);
+  assert.equal(samples.filter(s => s.body.includes('```suggestion')).length, 3);
+  assert.equal(samples.filter(s => s.body.includes('<details>')).length, 2);
+  assert(samples.every(s => s.body.split('\n')[0].replace(/<img[^>]*>/g, '').length < 100));
+  console.log(samples.map(s => s.body).join('\n\n'));
   for (const [key] of states) {
     const md = summary(key);
     assert.equal(md.split('\n').filter(line => line.startsWith('| <img')).length, 6);
