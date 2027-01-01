@@ -17,7 +17,7 @@ const states = [
 function image(name, alt, icon = false) {
   assert(existsSync(`assets/${name}.png`), `Missing ${name}`);
   const size = icon ? ' width="32" height="32"' : '';
-  return `<img src="${assets}/${name}.png" alt="${alt}" align="middle"${size}>`;
+  return `<img src="${assets}/${name}.png" alt="${alt}" align="absmiddle"${size}>`;
 }
 
 function summary(state) {
@@ -121,8 +121,14 @@ function publishInline() {
   }
   const endpoint = `pulls/${pr.number}`;
   const posted = api(`${endpoint}/comments?per_page=100`);
-  const comments = threads.filter(t => t.line && !posted.some(c =>
-    c.user.login === 'github-actions[bot]' && c.path === t.path && c.line === t.line && !c.in_reply_to_id));
+  const comments = [];
+  for (const thread of threads) {
+    if (!thread.line) continue;
+    const existing = posted.find(c => c.user.login === 'github-actions[bot]' && !c.in_reply_to_id &&
+      c.path === thread.path && c.line === thread.line && c.body.startsWith(`<img src="https://raw.githubusercontent.com/${repo}/`));
+    if (!existing) comments.push(thread);
+    else if (existing.body !== thread.body) api(`pulls/comments/${existing.id}`, 'PATCH', { body: thread.body });
+  }
   if (comments.length) api(`${endpoint}/reviews`, 'POST', { commit_id: head, event: 'COMMENT',
     body: 'Synthetic examples · Compare the inline styles in **Files changed**. No fixes were applied.', comments });
 }
@@ -139,6 +145,7 @@ if (pr && process.env.GITHUB_ACTIONS === 'true') {
   console.log('  };\n}');
 } else {
   const samples = examples.map(inlineExample);
+  assert(samples.slice(1).every(s => s.body.includes('align="absmiddle"')));
   assert.equal(samples.filter(s => s.body.includes('```suggestion')).length, 3);
   assert.equal(samples.filter(s => s.body.includes('<details>')).length, 2);
   assert(samples.every(s => s.body.split('\n')[0].replace(/<img[^>]*>/g, '').length < 100));
