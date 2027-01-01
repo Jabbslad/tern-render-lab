@@ -91,8 +91,8 @@ const examples = [
   ['opacity', 1, 'Priority badge', `${image('priority', 'P2')} **A transparent preview becomes fully opaque.** Use \`??\` to preserve \`0\`.`],
   ['padding', 12, 'Structured', `${image('amber', '')} **Minor** · Layout\n\n**Setting padding to zero still adds 12 px.** Keep the default for missing values.`,
     'Why this happens', '`||` treats `0` as missing. `??` falls back only for `null` or `undefined`.'],
-  ['showCaption', true, 'Tern compact', `${image('bug', 'Bug')} **Captions turn back on when explicitly disabled.**`],
-  ['maxRetries', 3, 'Tern with evidence', `${image('bug', 'Bug')} **Setting retries to zero still allows three retries.**`,
+  ['showCaption', true, 'Tern compact', `${image('bug', 'Tern: Bug')} **Captions turn back on when explicitly disabled.**`],
+  ['maxRetries', 3, 'Tern with evidence', `${image('bug', 'Tern: Bug')} **Setting retries to zero still allows three retries.**`,
     'Evidence · 2 signals · 1 fix', `**Example test** — \`maxRetries: 0\` returns \`3\`, expected \`0\`.\n\n**Source** — the fallback treats zero as absent. Keep the default of three for omitted values.\n\n_Synthetic evidence, not a live scanner report._`],
 ];
 
