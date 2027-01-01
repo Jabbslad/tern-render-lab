@@ -14,9 +14,10 @@ const states = [
   ['passed', 'success', 'Required checks passed'],
 ];
 
-function image(name, alt) {
+function image(name, alt, icon = false) {
   assert(existsSync(`assets/${name}.png`), `Missing ${name}`);
-  return `![${alt}](${assets}/${name}.png)`;
+  const size = icon ? ' width="32" height="32"' : '';
+  return `<img src="${assets}/${name}.png" alt="${alt}" align="middle"${size}>`;
 }
 
 function summary(state) {
@@ -42,7 +43,7 @@ function summary(state) {
 | Source | Result | Report | Policy | Time |
 | :--- | :--- | :--- | :--- | ---: |
 ${rows.map(([icon, name, result, report, policy, time]) =>
-    `| ${image(icon, name)} **${name}** | ${image(result.toLowerCase(), result)} | ${report} | ${policy} | ${time} |`).join('\n')}
+    `| ${image(icon, '', true)} **${name}** | ${image(result.toLowerCase(), result)} | ${report} | ${policy} | ${time} |`).join('\n')}
 
 <details>
 <summary>Evidence and coverage · ${missing ? 5 : 6}/6 sources</summary>
@@ -52,7 +53,7 @@ CodeQL provided a conclusion only. [View the sample file](${root}/blob/${head}/p
 
 </details>
 
-_Synthetic demo · No scanners ran · No API costs · [${head.slice(0, 7)}](${root}/commit/${head})_`;
+_Synthetic Tern results · No scanner or model called by Tern · [${head.slice(0, 7)}](${root}/commit/${head})_`;
 }
 
 function api(path, method = 'GET', data) {
@@ -75,7 +76,7 @@ function publish() {
     const check = api(prior ? `check-runs/${prior.id}` : 'check-runs', prior ? 'PATCH' : 'POST', {
       name, ...(!prior && { head_sha: head }), status: 'completed', conclusion, output,
     });
-    return `[${state}](${check.html_url})`;
+    return `[${state}](${root}/pull/${pr.number}/checks?check_run_id=${check.id})`;
   });
   const body = `${marker}\n### Tern · Rendering lab\n\nCompare check runs: ${links.join(' · ')}\n\n${summary('blocked')}`;
   const thread = `issues/${pr.number}/comments`;
@@ -88,7 +89,7 @@ if (pr && process.env.GITHUB_ACTIONS === 'true') publish();
 else {
   for (const [key] of states) {
     const md = summary(key);
-    assert.equal(md.split('\n').filter(line => line.startsWith('| ![')).length, 6);
+    assert.equal(md.split('\n').filter(line => line.startsWith('| <img')).length, 6);
     assert.equal(md.includes('/missing.png'), key === 'incomplete');
     assert.equal(md.includes('/failed.png'), key === 'blocked');
     console.log(md);
